@@ -115,6 +115,15 @@ async function markBikePending(client, { applicationId }) {
     );
 }
 
+// The rider has their bike: onboarding is finished.
+async function markCompleted(client, { applicationId }) {
+    await client.query(
+        `UPDATE rider_applications SET status = 'Completed', completed_at = now(), updated_at = now()
+         WHERE application_id = $1`,
+        [applicationId]
+    );
+}
+
 async function updatePersonal(client, { applicationId, firstName, surname, dateOfBirth }) {
     await client.query(
         `UPDATE application_profiles
@@ -174,10 +183,16 @@ async function findOnboarding(client, { applicationId }) {
                 pack.price::float8 AS pack_price,
                 pack.km_included AS pack_km_included,
                 accepted.version AS policy_version,
-                accepted.accepted_at AS policy_accepted_at
+                accepted.accepted_at AS policy_accepted_at,
+                h.name AS hub_name,
+                h.address AS hub_address,
+                h.city AS hub_city,
+                h.contact_phone AS hub_contact_phone,
+                h.manager_name AS hub_manager_name
          FROM rider_applications a
          JOIN application_profiles p ON p.application_id = a.application_id
          LEFT JOIN prepaid_packs pack ON pack.pack_id = a.prepaid_pack_id
+         LEFT JOIN hubs h ON h.hub_id = a.hub_id
          LEFT JOIN LATERAL (
              SELECT pv.version, pa.accepted_at
              FROM policy_acceptances pa
@@ -239,6 +254,7 @@ module.exports = {
     updatePlan,
     markSubmitted,
     markBikePending,
+    markCompleted,
     updatePersonal,
     updateAddress,
     updateEmergencyContact,

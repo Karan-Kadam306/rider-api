@@ -60,9 +60,10 @@ export default function ApplicationsTable({ applications, tab }) {
                             )}
                             {/* Clicks on the button must not also open the row. */}
                             <td className="actions-col" onClick={event => event.stopPropagation()}>
+                                {/* The handover itself is on the review page, with the application in view. */}
                                 <Link to={reviewPath(application)} className="pill-button">
-                                    <Icon name="eye" size={15} />
-                                    Review
+                                    <Icon name={application.status === 'Bike Pending' ? 'bike' : 'eye'} size={15} />
+                                    {application.status === 'Bike Pending' ? 'Hand over bike' : 'Review'}
                                 </Link>
                             </td>
                         </tr>

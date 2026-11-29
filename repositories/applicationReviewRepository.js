@@ -85,6 +85,7 @@ async function countByStatus(client, filters) {
 async function findReviewInfo(client, { applicationId }) {
     const result = await client.query(
         `SELECT a.application_id::int AS application_id,
+                a.status,
                 a.rider_id,
                 a.hub_id::int AS hub_id,
                 h.name AS hub_name,

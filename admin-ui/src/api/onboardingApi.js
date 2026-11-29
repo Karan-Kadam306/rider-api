@@ -64,6 +64,23 @@ export async function markPaid(applicationId, body) {
     return data.application;
 }
 
+// GET …/available-bikes — Available bikes at the rider's hub: { hub, bikes }.
+export function getAvailableBikes(applicationId, search, { signal } = {}) {
+    return request(`${base(applicationId)}/available-bikes`, { params: { search }, signal });
+}
+
+// POST …/handover — the first bike. form is FormData with bikeId, odometerKm, batteryPercent,
+// chargerGiven, helmetGiven, note and the photos (bike 1–3, odometer 1).
+export async function handOverBike(applicationId, form) {
+    const data = await request(`${base(applicationId)}/handover`, { method: 'POST', body: form });
+    return data.application;
+}
+
+// The URL of one handover photo, for <img> and links.
+export function handoverFileUrl(applicationId, fileId) {
+    return `${base(applicationId)}/handover-files/${fileId}`;
+}
+
 // GET /api/onboarding/approval-options — active hubs, team leaders and partners.
 export function getApprovalOptions({ signal } = {}) {
     return request('/api/onboarding/approval-options', { signal });

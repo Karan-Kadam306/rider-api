@@ -4,6 +4,7 @@ const AppError = require("../errors/AppError");
 
 const bikeRepository = require("../repositories/bikeAssignmentRepository");
 const idempotencyRepository = require("../repositories/idempotencyRepository");
+const applicationReviewRepository = require("../repositories/applicationReviewRepository");
 
 // Assigns a bike to a rider with idempotency support to prevent duplicate assignments.
 function createError(message, statusCode) {
@@ -135,6 +136,16 @@ async function assignBike({
 
         if (riderResult.rows[0].status === "Terminated") {
             throw createError("Cannot assign a bike to a terminated rider", 409);
+        }
+
+        // A rider still onboarding gets their first bike from the Bike tab, with the handover checklist.
+        const application = await applicationReviewRepository.findByRiderId(client, { riderId });
+
+        if (application && ["Payment Pending", "Bike Pending"].includes(application.status)) {
+            throw createError(
+                "This rider is still onboarding. Hand over their first bike from the Bike tab",
+                409
+            );
         }
 
         // A rider can hold only one bike at a time.

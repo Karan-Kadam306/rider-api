@@ -8,6 +8,7 @@ const partnerRepository = require('../repositories/partnerRepository');
 const hubService = require('./hubService');
 const pricingService = require('./pricingService');
 const riderPaymentService = require('./riderPaymentService');
+const bikeHandoverService = require('./bikeHandoverService');
 const pricingRepository = require('../repositories/pricingRepository');
 const teamLeaderService = require('./teamLeaderService');
 const partnerMappingService = require('./partnerMappingService');
@@ -192,13 +193,14 @@ async function getApplication(applicationId) {
         throw new AppError('Application not found', 404);
     }
 
-    const [application, documents, bank, checks, events, { currentDeposit }] = await Promise.all([
+    const [application, documents, bank, checks, events, { currentDeposit }, handover] = await Promise.all([
         applicationRepository.findOnboarding(pool, { applicationId: id }),
         reviewRepository.findReviewDocuments(pool, { applicationId: id }),
         applicationDocumentRepository.findCurrentBankAccount(pool, { applicationId: id }),
         reviewRepository.findLatestChecks(pool, { applicationId: id }),
         reviewRepository.findEvents(pool, { applicationId: id }),
-        pricingService.getPricing()
+        pricingService.getPricing(),
+        info.status === 'Completed' ? bikeHandoverService.getHandover(id) : null
     ]);
     // Payments start at approval, when the rider is created.
     const payments = info.rider_id && await riderPaymentService.getApplicationPayments({
@@ -272,6 +274,7 @@ async function getApplication(applicationId) {
             acceptedAt: application.policy_accepted_at
         },
         payments: payments || null,
+        handover,
         checks: Object.fromEntries(checks.map(row => [row.kind, { status: row.status, details: row.details, checkedAt: row.created_at }])),
         timeline: events.map(row => ({
             event: row.event_type,

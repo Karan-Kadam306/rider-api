@@ -3,7 +3,7 @@ const AppError = require("../errors/AppError");
 // Repository functions for managing bike assignments in the database.
 async function findBikeForUpdate(client, bikeId) {
     const result = await client.query(
-        `SELECT bike_id, registration_number, status
+        `SELECT bike_id, registration_number, status, hub_id::int AS hub_id
          FROM bikes
          WHERE bike_id = $1
          FOR UPDATE`,

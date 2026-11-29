@@ -1,6 +1,7 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 
-import { getApplication } from '../../api/onboardingApi';
+import { getApplication, handoverFileUrl } from '../../api/onboardingApi';
 import { useApi } from '../../hooks/useApi';
 import EmptyState from '../../components/feedback/EmptyState';
 import ErrorState from '../../components/feedback/ErrorState';
@@ -11,6 +12,8 @@ import { formatDateTime } from '../../utils/week';
 import ChecksPanel from '../onboarding/ChecksPanel';
 import TimelinePanel from '../onboarding/TimelinePanel';
 import PaymentsPanel from '../onboarding/PaymentsPanel';
+import HandoverPanel from '../onboarding/HandoverPanel';
+import DocumentViewer from '../onboarding/DocumentViewer';
 
 export const NO_APPLICATION_MESSAGE = 'This rider was added before the rider app, so there are no onboarding records.';
 
@@ -21,6 +24,8 @@ export default function RiderOnboardingTab({ application: link, reloadKey }) {
         options => (link ? getApplication(link.applicationId, options) : Promise.resolve(null)),
         [link?.applicationId, reloadKey]
     );
+    // The handover photo being viewed.
+    const [viewing, setViewing] = useState(null);
 
     if (!link) {
         return (
@@ -101,7 +106,19 @@ export default function RiderOnboardingTab({ application: link, reloadKey }) {
 
             {application.payments && <PaymentsPanel payments={application.payments} />}
 
+            {application.handover && <HandoverPanel handover={application.handover} onView={setViewing} />}
+
             <TimelinePanel timeline={application.timeline} />
+
+            {viewing && (
+                <DocumentViewer
+                    applicationId={application.applicationId}
+                    file={viewing}
+                    title="Handover"
+                    url={handoverFileUrl(application.applicationId, viewing.fileId)}
+                    onClose={() => setViewing(null)}
+                />
+            )}
         </>
     );
 }

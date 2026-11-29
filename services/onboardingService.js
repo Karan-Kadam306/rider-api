@@ -410,6 +410,14 @@ async function getOnboarding(applicationId) {
         rejectReason: application.reject_reason,
         changeNote: application.change_note,
         submittedAt: application.submitted_at,
+        // Set at approval: where the rider collects their bike.
+        hub: application.hub_name && {
+            name: application.hub_name,
+            address: application.hub_address,
+            city: application.hub_city,
+            contactPhone: application.hub_contact_phone,
+            managerName: application.hub_manager_name
+        },
         steps: STEPS.map(key => {
             const state = stepState(application, key);
             return { key, state, reason: state === 'fix' ? reasonFor(key) : null };
