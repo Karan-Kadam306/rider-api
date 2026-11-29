@@ -108,7 +108,32 @@ async function submittedApplication(signup) {
     return { token, applicationId };
 }
 
+const REVIEW_ITEMS = ['aadhaar', 'pan', 'dl', 'address_proof', 'selfie', 'bank'];
+let referenceCounter = 0;
+
+// A postpaid applicant who was approved at the default hub and whose deposit an admin marked paid,
+// so they now wait for a bike. Needs a deposit amount in effect.
+async function bikePendingApplication(signup) {
+    const { token, applicationId } = await submittedApplication(signup);
+    const base = `/api/onboarding/applications/${applicationId}`;
+
+    for (const item of REVIEW_ITEMS) {
+        await h.api('PATCH', `${base}/items/${item}`, { status: 'Verified' });
+    }
+
+    const approved = await h.api('POST', `${base}/approve`, { hubId: h.getDefaultHubId() });
+    assert.equal(approved.status, 200, JSON.stringify(approved.body));
+
+    const paid = await h.api('POST', `${base}/mark-paid`, { purpose: 'Deposit', reference: `UTR-TEST-${++referenceCounter}` });
+    assert.equal(paid.status, 200, JSON.stringify(paid.body));
+    assert.equal(paid.body.application.status, 'Bike Pending');
+
+    return { token, applicationId, riderId: approved.body.application.riderId };
+}
+
 module.exports = {
+    REVIEW_ITEMS,
+    bikePendingApplication,
     aadhaarFrom,
     JPEG,
     AADHAAR,

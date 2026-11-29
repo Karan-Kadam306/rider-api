@@ -41,7 +41,8 @@ export const EVENT_LABELS = {
     payment_failed: 'Payment failed',
     deposit_paid: 'Deposit paid',
     pack_paid: 'First weekly pack paid',
-    extra_payment: 'Extra payment received: check for a refund'
+    extra_payment: 'Extra payment received: check for a refund',
+    bike_handed_over: 'Handed over the bike'
 };
 
 // What the rider pays after approval, before getting a bike.

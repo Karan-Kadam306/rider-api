@@ -35,6 +35,30 @@ async function findByPhone(client, phone) {
     return result.rows[0] ?? null;
 }
 
+// Locks the rider while a bike is handed over.
+async function findForUpdate(client, riderId) {
+    const result = await client.query(
+        `SELECT rider_id, status, hub_id::int AS hub_id, TO_CHAR(rent_start_date, 'YYYY-MM-DD') AS rent_start_date
+         FROM riders
+         WHERE rider_id = $1
+         FOR UPDATE`,
+        [riderId]
+    );
+
+    return result.rows[0] ?? null;
+}
+
+// The first bike makes the rider Active. Their rent starts that day and later bikes never move it.
+async function activateRider(client, { riderId, rentStartDate }) {
+    await client.query(
+        `UPDATE riders
+         SET status = 'Active',
+             rent_start_date = COALESCE(rent_start_date, $2::date)
+         WHERE rider_id = $1`,
+        [riderId, rentStartDate]
+    );
+}
+
 // Find riders based on optional filters.
 async function findRiders({
     whereClause,
@@ -134,6 +158,8 @@ module.exports = {
     ONBOARDED_RIDERS,
     findById,
     findByPhone,
+    findForUpdate,
+    activateRider,
     findRiders,
     countRiders,
     createRider,

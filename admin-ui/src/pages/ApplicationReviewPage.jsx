@@ -4,6 +4,8 @@ import { Link, useParams } from 'react-router-dom';
 import {
     approveApplication,
     getApplication,
+    handOverBike,
+    handoverFileUrl,
     holdApplication,
     markPaid,
     rejectApplication,
@@ -31,6 +33,8 @@ import RequestChangesDialog from '../features/onboarding/RequestChangesDialog';
 import ApproveDialog from '../features/onboarding/ApproveDialog';
 import PaymentsPanel from '../features/onboarding/PaymentsPanel';
 import MarkPaidDialog from '../features/onboarding/MarkPaidDialog';
+import HandoverDialog from '../features/onboarding/HandoverDialog';
+import HandoverPanel from '../features/onboarding/HandoverPanel';
 
 // Waiting on the reviewer: these can be approved, held or sent back. Same rules as the API.
 const IN_REVIEW = ['Pending Review', 'Resubmitted'];
@@ -72,7 +76,7 @@ export default function ApplicationReviewPage() {
     const application = updated?.base === query.data ? updated.value : query.data;
 
     const [viewing, setViewing] = useState(null);
-    // Which dialog is open: 'reject-item', 'hold', 'reject', 'changes', 'approve' or 'mark-paid'.
+    // Which dialog is open: 'reject-item', 'hold', 'reject', 'changes', 'approve', 'mark-paid' or 'handover'.
     const [dialog, setDialog] = useState(null);
     const [rejectingItem, setRejectingItem] = useState(null);
     // The payment (deposit or first pack) being marked paid.
@@ -128,6 +132,13 @@ export default function ApplicationReviewPage() {
     async function confirmPaid(body) {
         show(await markPaid(application.applicationId, { purpose: payingItem.purpose, ...body }));
         showToast({ message: `${PAYMENT_LABELS[payingItem.purpose]} marked as paid` });
+        closeDialog();
+    }
+
+    async function handOver(form) {
+        const completed = await handOverBike(application.applicationId, form);
+        show(completed);
+        showToast({ message: `Bike handed over. ${completed.riderId} is now Active` });
         closeDialog();
     }
 
@@ -197,6 +208,19 @@ export default function ApplicationReviewPage() {
                                 </button>
                             </>
                         )}
+                        {status === 'Bike Pending' && (
+                            // Prepaid riders are billed by pack, which is not built yet; the API refuses them too.
+                            <button
+                                type="button"
+                                className="button"
+                                disabled={application.plan.planType === 'Prepaid'}
+                                title={application.plan.planType === 'Prepaid' ? 'Prepaid riders get their bike once prepaid billing is live' : undefined}
+                                onClick={() => setDialog('handover')}
+                            >
+                                <Icon name="bike" size={16} />
+                                Hand over bike
+                            </button>
+                        )}
                         {status === 'On Hold' && (
                             <button type="button" className="button button--secondary" onClick={release}>
                                 <Icon name="refresh" size={16} />
@@ -248,6 +272,17 @@ export default function ApplicationReviewPage() {
                                     setDialog('mark-paid');
                                 }
                                 : undefined}
+                        />
+                    )}
+
+                    {application.handover && (
+                        <HandoverPanel
+                            handover={application.handover}
+                            onView={file => setViewing({
+                                file,
+                                title: 'Handover',
+                                url: handoverFileUrl(application.applicationId, file.fileId)
+                            })}
                         />
                     )}
 
@@ -333,6 +368,7 @@ export default function ApplicationReviewPage() {
                     applicationId={application.applicationId}
                     file={viewing.file}
                     title={viewing.title}
+                    url={viewing.url}
                     onClose={() => setViewing(null)}
                 />
             )}
@@ -376,6 +412,9 @@ export default function ApplicationReviewPage() {
             )}
             {dialog === 'mark-paid' && (
                 <MarkPaidDialog item={payingItem} onSubmit={confirmPaid} onClose={closeDialog} />
+            )}
+            {dialog === 'handover' && (
+                <HandoverDialog application={application} onSubmit={handOver} onClose={closeDialog} />
             )}
         </>
     );

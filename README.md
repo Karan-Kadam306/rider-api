@@ -203,6 +203,30 @@ prepaid rider then their first weekly pack. Once everything is paid the applicat
   A reference can be used only once. If the webhook then arrives too, it is recorded on the
   timeline as an extra payment for an admin to refund.
 
+## Bike handover and the rider app home
+
+From the Bike tab, staff (admin, staff or onboarding) open the application and **Hand over bike**:
+they pick an Available bike at the rider's hub, fill in the checklist (odometer, battery, charger,
+helmet, note) and add 1–3 photos of the bike and one of the odometer. In one transaction the bike
+is assigned, the rider becomes `Active`, their rent starts that day (`riders.rent_start_date`, never
+moved by later bike swaps), their plan starts in `rider_plans`, and the application is `Completed`.
+
+- `GET /api/onboarding/applications/:id/available-bikes?search=` lists the bikes on offer.
+  `POST …/handover` (multipart) hands one over; `GET …/handover-files/:fileId` shows a photo.
+- A bike at another hub is refused: move it on the Bikes page first. A rider still onboarding
+  cannot be given a bike from the Bikes page either.
+- **Prepaid riders** are refused for now: they get their bike once prepaid billing is built.
+
+Once onboarding is `Completed`, the rider app's home screens open (riders added before the app
+can use them straight away). Before that they answer `409` with `code: 'NOT_ACTIVE'`, and
+`GET /api/rider-app/onboarding` includes the `hub` to visit.
+
+| Endpoint (under `/api/rider-app`) | What it does |
+|---|---|
+| `GET /me/summary` | This week so far: rental, energy, escalation charges, earnings and net payout (the same bill as the rider page), and the last payout |
+| `GET /me/km?weeks=8` | Validated KM per week, newest first (1 to 12 weeks) |
+| `GET /me/profile` | Name, rider code, hub, bike, plan, deposit, and documents and bank account with only the last 4 digits |
+
 ## Security
 
 - **Sign-in limits:** after 5 failed attempts for one email, or 20 from one IP address, within
@@ -320,7 +344,7 @@ admin-ui/      React admin panel
 | Auth | `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `POST /api/auth/password` (change your own) |
 | Users (admin only) | `GET /api/users`, `POST /api/users`, `PATCH /api/users/:userId`, `POST /api/users/:userId/password` |
 | Riders | `GET /api/riders` (filters by `hubId`, hides test riders unless `includeTest=true`), `GET/PUT/DELETE /api/riders/:riderId`, `GET /api/riders/summary` (same filters). Riders are created by approving an application |
-| Onboarding review | `GET /api/onboarding/applications?tab=&hubId=&planType=&includeTest=&search=` (with tab counts), `GET …/applications/counts`, `GET …/applications/:id`, `GET …/applications/:id/files/:fileId`, `PATCH …/applications/:id/items/:item` (`{ status, reason }`), `POST …/applications/:id/hold`, `…/release`, `…/request-changes` (`{ steps, note }`), `…/reject`, `…/approve` (`{ hubId, teamLeaderIds, mappings, note }`), `…/mark-paid` (admin; `{ purpose, reference, note }`), `GET /api/onboarding/approval-options` (admin, staff, onboarding) |
+| Onboarding review | `GET /api/onboarding/applications?tab=&hubId=&planType=&includeTest=&search=` (with tab counts), `GET …/applications/counts`, `GET …/applications/:id`, `GET …/applications/:id/files/:fileId`, `PATCH …/applications/:id/items/:item` (`{ status, reason }`), `POST …/applications/:id/hold`, `…/release`, `…/request-changes` (`{ steps, note }`), `…/reject`, `…/approve` (`{ hubId, teamLeaderIds, mappings, note }`), `…/mark-paid` (admin; `{ purpose, reference, note }`), `GET …/applications/:id/available-bikes`, `POST …/applications/:id/handover` (multipart), `GET …/applications/:id/handover-files/:fileId`, `GET /api/onboarding/approval-options` (admin, staff, onboarding) |
 | Rider page | `GET /api/riders/:riderId/profile`, `GET /api/riders/:riderId/payouts`, `GET /api/riders/:riderId/assignments` |
 | Escalations | `GET/POST /api/riders/:riderId/escalations` (POST admin; team leaders only a Record), `POST /api/escalations/:escalationId/mark-paid`, `…/waive`, `…/close`, `…/retry-lock` (admin) |
 | Analytics | `GET /api/analytics/team-leaders?from=&to=` (admins and staff: calls, promises kept/broken, dues recovered, riders owing per team leader) |

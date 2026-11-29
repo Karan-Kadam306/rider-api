@@ -157,6 +157,7 @@ async function getRiderAssignments(riderId, page = 1, limit = 10) {
 }
 
 module.exports = {
+    findCurrentWeekBill,
     getRiderProfile,
     getRiderPayouts,
     getRiderAssignments

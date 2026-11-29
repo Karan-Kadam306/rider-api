@@ -1,6 +1,7 @@
 const { pipeline } = require('stream/promises');
 const reviewService = require('../services/onboardingReviewService');
 const riderPaymentService = require('../services/riderPaymentService');
+const bikeHandoverService = require('../services/bikeHandoverService');
 
 // GET /api/onboarding/applications
 // Query: tab, hubId, planType, includeTest, search, page, limit. Also returns every tab's count.
@@ -181,6 +182,64 @@ async function markPaid(req, res, next) {
     }
 }
 
+// GET /api/onboarding/applications/:applicationId/available-bikes?search=
+// Available bikes at the rider's hub, for the handover dialog.
+async function listAvailableBikes(req, res, next) {
+    try {
+        const result = await bikeHandoverService.listAvailableBikes({
+            applicationId: req.params.applicationId,
+            search: req.query.search
+        });
+
+        return res.status(200).json(result);
+    } catch (error) {
+        return next(error);
+    }
+}
+
+// POST /api/onboarding/applications/:applicationId/handover (multipart)
+// Fields: bikeId, odometerKm, batteryPercent, chargerGiven, helmetGiven, note?
+// Files: bike (1–3 photos), odometer (1 photo).
+async function handOverBike(req, res, next) {
+    try {
+        const { bikeId, odometerKm, batteryPercent, chargerGiven, helmetGiven, note } = req.body ?? {};
+        const applicationId = await bikeHandoverService.handOverBike({
+            applicationId: req.params.applicationId,
+            bikeId,
+            odometerKm,
+            batteryPercent,
+            chargerGiven,
+            helmetGiven,
+            note,
+            uploads: {
+                bike: req.files?.bike?.map(file => file.buffer),
+                odometer: req.files?.odometer?.map(file => file.buffer)
+            },
+            userId: req.user.userId
+        });
+        const application = await reviewService.getApplication(applicationId);
+
+        return res.status(200).json({ message: `Bike handed over to ${application.riderId}`, application });
+    } catch (error) {
+        return next(error);
+    }
+}
+
+// GET /api/onboarding/applications/:applicationId/handover-files/:fileId
+async function getHandoverFile(req, res, next) {
+    try {
+        const { mimeType, stream } = await bikeHandoverService.openFile({
+            applicationId: req.params.applicationId,
+            fileId: req.params.fileId
+        });
+
+        res.set({ 'Content-Type': mimeType, 'Cache-Control': 'no-store', 'Content-Disposition': 'inline' });
+        await pipeline(stream, res);
+    } catch (error) {
+        return res.headersSent ? res.destroy(error) : next(error);
+    }
+}
+
 // GET /api/onboarding/approval-options — active hubs, team leaders and partners for the approval dialog.
 async function getApprovalOptions(req, res, next) {
     try {
@@ -202,5 +261,8 @@ module.exports = {
     reject,
     approve,
     markPaid,
+    listAvailableBikes,
+    handOverBike,
+    getHandoverFile,
     getApprovalOptions
 };
