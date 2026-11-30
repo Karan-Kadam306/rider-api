@@ -93,9 +93,10 @@ async function completeSteps(token, { stopBefore = null, overrides = {} } = {}) 
 }
 
 // A new applicant who finished every step and submitted. Returns their token and application ID.
-async function submittedApplication(signup) {
+// packId makes them a prepaid applicant who chose that weekly pack.
+async function submittedApplication(signup, { packId } = {}) {
     const token = await signUp(signup);
-    await completeSteps(token);
+    await completeSteps(token, packId ? { overrides: { plan: t => put(t, 'plan', { planType: 'Prepaid', packId }) } } : {});
 
     const res = await submit(token);
     assert.equal(res.status, 200, JSON.stringify(res.body));
@@ -111,10 +112,11 @@ async function submittedApplication(signup) {
 const REVIEW_ITEMS = ['aadhaar', 'pan', 'dl', 'address_proof', 'selfie', 'bank'];
 let referenceCounter = 0;
 
-// A postpaid applicant who was approved at the default hub and whose deposit an admin marked paid,
-// so they now wait for a bike. Needs a deposit amount in effect.
-async function bikePendingApplication(signup) {
-    const { token, applicationId } = await submittedApplication(signup);
+// An applicant who was approved at the default hub and whose payments an admin marked paid (the
+// deposit, and for a prepaid applicant their pack), so they now wait for a bike. Needs a deposit
+// amount in effect.
+async function bikePendingApplication(signup, { packId } = {}) {
+    const { token, applicationId } = await submittedApplication(signup, { packId });
     const base = `/api/onboarding/applications/${applicationId}`;
 
     for (const item of REVIEW_ITEMS) {
@@ -124,8 +126,13 @@ async function bikePendingApplication(signup) {
     const approved = await h.api('POST', `${base}/approve`, { hubId: h.getDefaultHubId() });
     assert.equal(approved.status, 200, JSON.stringify(approved.body));
 
-    const paid = await h.api('POST', `${base}/mark-paid`, { purpose: 'Deposit', reference: `UTR-TEST-${++referenceCounter}` });
-    assert.equal(paid.status, 200, JSON.stringify(paid.body));
+    let paid;
+
+    for (const purpose of packId ? ['Deposit', 'PrepaidPack'] : ['Deposit']) {
+        paid = await h.api('POST', `${base}/mark-paid`, { purpose, reference: `UTR-TEST-${++referenceCounter}` });
+        assert.equal(paid.status, 200, JSON.stringify(paid.body));
+    }
+
     assert.equal(paid.body.application.status, 'Bike Pending');
 
     return { token, applicationId, riderId: approved.body.application.riderId };

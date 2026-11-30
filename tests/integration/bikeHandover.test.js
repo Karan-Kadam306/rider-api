@@ -2,7 +2,7 @@ const h = require('../helpers');
 const { describe, it, before, beforeEach, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
-const { JPEG, REVIEW_ITEMS, bikePendingApplication, submittedApplication, put, signUp, completeSteps, submit } = require('../onboardingFlow');
+const { JPEG, bikePendingApplication, submittedApplication } = require('../onboardingFlow');
 
 before(h.startServer);
 after(h.stopServer);
@@ -139,33 +139,16 @@ describe('Refusing a handover', () => {
         assert.match(res.body.error, /Pending Review application cannot be given a bike/);
     });
 
-    it('refuses prepaid riders until prepaid billing is live, and removes the photos', async () => {
-        const { rows: [{ pack_id: packId }] } = await h.pool.query(
-            `INSERT INTO prepaid_packs (kind, name, price, km_included, validity_days)
-             VALUES ('Weekly', '400 KM Week', 1000, 400, 7) RETURNING pack_id::int AS pack_id`
-        );
-        const token = await signUp();
-        await completeSteps(token, { overrides: { plan: t => put(t, 'plan', { planType: 'Prepaid', packId }) } });
-        const { body: { applicationNo } } = await submit(token);
-        const { rows: [{ application_id: applicationId }] } = await h.pool.query(
-            'SELECT application_id::int AS application_id FROM rider_applications WHERE application_no = $1',
-            [applicationNo]
-        );
-
-        for (const item of REVIEW_ITEMS) {
-            await h.api('PATCH', `${appBase(applicationId)}/items/${item}`, { status: 'Verified' });
-        }
-
-        await h.api('POST', `${appBase(applicationId)}/approve`, { hubId: h.getDefaultHubId() });
-        await h.api('POST', `${appBase(applicationId)}/mark-paid`, { purpose: 'Deposit', reference: 'UTR-PRE-1' });
-        const paid = await h.api('POST', `${appBase(applicationId)}/mark-paid`, { purpose: 'PrepaidPack', reference: 'UTR-PRE-2' });
-        assert.equal(paid.body.application.status, 'Bike Pending');
-
+    it('removes the photos when the handover is refused', async () => {
+        const { applicationId } = await bikePendingApplication();
+        const bikeId = await h.createBike('VIN-REFUSE-2');
+        await h.pool.query(`UPDATE bikes SET status = 'Maintenance' WHERE bike_id = $1`, [bikeId]);
         const filesBefore = storedFileCount();
-        const res = await handOver(applicationId, await h.createBike('VIN-REFUSE-2'));
+
+        const res = await handOver(applicationId, bikeId);
 
         assert.equal(res.status, 409);
-        assert.match(res.body.error, /Prepaid riders get their bike once prepaid billing is live/);
+        assert.match(res.body.error, /Bike is not available/);
         assert.equal(storedFileCount(), filesBefore);
     });
 

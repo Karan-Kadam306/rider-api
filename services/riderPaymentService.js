@@ -4,10 +4,16 @@ const AppError = require('../errors/AppError');
 const applicationRepository = require('../repositories/applicationRepository');
 const riderPaymentRepository = require('../repositories/riderPaymentRepository');
 const pricingRepository = require('../repositories/pricingRepository');
+const riderRepository = require('../repositories/riderRepository');
+const prepaidPackService = require('./prepaidPackService');
+const prepaidLockService = require('./prepaidLockService');
+const { todayInIst } = require('./billingService');
 
 // What an approved rider pays before getting a bike: the deposit, then for prepaid riders their
 // first weekly pack. Amounts are always set here, never sent by the app. Every change locks the
 // application first, so an order, a webhook and an admin's Mark paid cannot cross each other.
+// Once riding, prepaid riders buy more packs here too; those orders have no application and lock
+// the rider instead.
 
 const PURPOSES = ['Deposit', 'PrepaidPack'];
 // How long the app may take to pay an order. A payment that arrives later is still accepted.
@@ -48,6 +54,12 @@ function cleanText(value, field, maxLength, { required }) {
     }
 
     return clean || null;
+}
+
+function checkIdempotencyKey(idempotencyKey) {
+    if (!IDEMPOTENCY_KEY_PATTERN.test(idempotencyKey ?? '')) {
+        throw new AppError('Send an Idempotency-Key header of 8 to 100 letters, digits, - or _', 400);
+    }
 }
 
 function cleanPurpose(purpose) {
@@ -154,10 +166,7 @@ async function getApplicationPayments({ applicationId, planType, packId, riderId
 // gets the same order back, so a double tap never charges twice.
 async function createOrder({ applicationId, purpose, idempotencyKey }) {
     cleanPurpose(purpose);
-
-    if (!IDEMPOTENCY_KEY_PATTERN.test(idempotencyKey ?? '')) {
-        throw new AppError('Send an Idempotency-Key header of 8 to 100 letters, digits, - or _', 400);
-    }
+    checkIdempotencyKey(idempotencyKey);
 
     const createdOrderId = await inTransaction(async client => {
         const application = await applicationRepository.findForUpdate(client, { applicationId });
@@ -229,6 +238,70 @@ async function createOrder({ applicationId, purpose, idempotencyKey }) {
     return toOrder(await riderPaymentRepository.findByOrderId(pool, { orderId: createdOrderId }));
 }
 
+// A riding prepaid rider buys their next weekly pack or a KM top-up. A tap on another pack replaces
+// the open order; if the old one still gets paid, the rider gets that pack.
+async function createPackOrder({ riderId, packId, idempotencyKey }) {
+    const id = parseId(packId, 'packId');
+    checkIdempotencyKey(idempotencyKey);
+
+    const createdOrderId = await inTransaction(async client => {
+        await riderRepository.findForUpdate(client, riderId);
+
+        const repeat = await riderPaymentRepository.findByIdempotencyKey(client, { riderId, idempotencyKey });
+
+        if (repeat) {
+            if (repeat.application_id || repeat.prepaid_pack_id !== id) {
+                throw new AppError('This Idempotency-Key was already used for another payment', 409);
+            }
+
+            return repeat.order_id;
+        }
+
+        const pack = await pricingRepository.findPrepaidPackById(client, { packId: id });
+
+        if (!pack?.is_active) {
+            throw new AppError('Pack not found', 404);
+        }
+
+        const state = await prepaidPackService.findPackState(client, { riderId, today: todayInIst() });
+
+        if (!state.prepaid) {
+            throw new AppError('You are on the postpaid plan', 409, 'NOT_PREPAID');
+        }
+
+        const blocked = prepaidPackService.whyCannotBuy(state, pack.kind);
+
+        if (blocked) {
+            throw new AppError(blocked, 409);
+        }
+
+        await riderPaymentRepository.expireOpenPackOrder(client, { riderId, keepPackId: id });
+        const open = await riderPaymentRepository.findOpenPackOrder(client, { riderId });
+
+        if (open) {
+            return open.order_id;
+        }
+
+        const orderId = newOrderId();
+
+        await riderPaymentRepository.insertOrder(client, {
+            orderId,
+            applicationId: null,
+            riderId,
+            purpose: 'PrepaidPack',
+            amount: pack.price,
+            depositId: null,
+            packId: id,
+            idempotencyKey,
+            validMinutes: ORDER_VALID_MINUTES
+        });
+
+        return orderId;
+    });
+
+    return toOrder(await riderPaymentRepository.findByOrderId(pool, { orderId: createdOrderId }));
+}
+
 // One of the signed-in rider's orders, for the app to check after paying.
 async function getOrder({ riderId, orderId }) {
     const order = typeof orderId === 'string' && await riderPaymentRepository.findByOrderId(pool, { orderId });
@@ -280,6 +353,8 @@ async function afterPaid(client, { application, order, actorType, userId = null,
 
 // The payment provider's webhook for an order: payment.captured or payment.failed. Returns
 // { applied } so a replayed or late webhook still gets a 200 without changing anything twice.
+// Onboarding orders are logged on the application's timeline; a pack order bought while riding adds
+// the pack, and once committed the rider's bike is unlocked if the pack lets them ride again.
 async function applyGatewayEvent({ event, paymentId, orderId, amount, reason }) {
     const found = await riderPaymentRepository.findByOrderId(pool, { orderId });
 
@@ -287,9 +362,21 @@ async function applyGatewayEvent({ event, paymentId, orderId, amount, reason }) 
         throw new AppError('Payment order not found', 404);
     }
 
-    return inTransaction(async client => {
-        const application = await applicationRepository.findForUpdate(client, { applicationId: found.application_id });
+    const result = await inTransaction(async client => {
+        const application = found.application_id
+            ? await applicationRepository.findForUpdate(client, { applicationId: found.application_id })
+            : null;
+
+        if (!application) {
+            await riderRepository.findForUpdate(client, found.rider_id);
+        }
+
         const order = await riderPaymentRepository.findByOrderId(client, { orderId, forUpdate: true });
+        const logEvent = details => application && applicationRepository.insertEvent(client, {
+            applicationId: application.application_id,
+            actorType: 'system',
+            ...details
+        });
 
         if (event === 'payment.failed') {
             if (!['Created', 'Expired'].includes(order.status)) {
@@ -298,10 +385,8 @@ async function applyGatewayEvent({ event, paymentId, orderId, amount, reason }) 
 
             const failureReason = cleanText(reason, 'reason', NOTE_MAX_LENGTH, { required: false }) ?? 'Payment failed';
             await riderPaymentRepository.markFailed(client, { paymentId: order.payment_id, reason: failureReason });
-            await applicationRepository.insertEvent(client, {
-                applicationId: application.application_id,
+            await logEvent({
                 eventType: 'payment_failed',
-                actorType: 'system',
                 note: failureReason,
                 data: { orderId, purpose: order.purpose, amount: order.amount }
             });
@@ -319,10 +404,8 @@ async function applyGatewayEvent({ event, paymentId, orderId, amount, reason }) 
 
         // Already paid (by hand, or another capture): the money is recorded for a refund.
         if (order.status === 'Paid') {
-            await applicationRepository.insertEvent(client, {
-                applicationId: application.application_id,
+            await logEvent({
                 eventType: 'extra_payment',
-                actorType: 'system',
                 data: { orderId, purpose: order.purpose, amount, method: 'Gateway', reference: paymentId }
             });
 
@@ -330,10 +413,26 @@ async function applyGatewayEvent({ event, paymentId, orderId, amount, reason }) 
         }
 
         await riderPaymentRepository.markPaidByGateway(client, { paymentId: order.payment_id, gatewayPaymentId: paymentId });
-        await afterPaid(client, { application, order, actorType: 'system', method: 'Gateway', reference: paymentId });
+
+        if (application) {
+            await afterPaid(client, { application, order, actorType: 'system', method: 'Gateway', reference: paymentId });
+        } else {
+            await prepaidPackService.addPaidPack(client, { order });
+        }
 
         return { applied: true };
     });
+
+    // The payment is already saved, so a failed unlock must not fail the webhook; the daily sync retries.
+    if (result.applied && !found.application_id && event === 'payment.captured') {
+        try {
+            await prepaidLockService.syncRider(found.rider_id);
+        } catch (error) {
+            console.error(`Prepaid lock sync failed for ${found.rider_id}:`, error.message);
+        }
+    }
+
+    return result;
 }
 
 // Admin fallback when the rider paid but the webhook never came. Uses the open order if there is
@@ -419,6 +518,7 @@ module.exports = {
     getRiderPayments,
     getApplicationPayments,
     createOrder,
+    createPackOrder,
     getOrder,
     applyGatewayEvent,
     markPaidManually

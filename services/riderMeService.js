@@ -113,4 +113,4 @@ async function getProfile(sessionRider) {
     };
 }
 
-module.exports = { getSummary, getWeeklyKm, getProfile };
+module.exports = { activeRiderId, getSummary, getWeeklyKm, getProfile };

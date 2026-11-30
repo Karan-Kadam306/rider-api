@@ -6,13 +6,15 @@ const riderRepository = require('../repositories/riderRepository');
 const bikeAssignmentRepository = require('../repositories/bikeAssignmentRepository');
 const handoverRepository = require('../repositories/bikeHandoverRepository');
 const riderPlanRepository = require('../repositories/riderPlanRepository');
+const riderPaymentRepository = require('../repositories/riderPaymentRepository');
+const prepaidPackService = require('./prepaidPackService');
 const fileStore = require('./storage');
 const { checkUpload } = require('../utils/fileCheck');
 const { todayInIst } = require('./billingService');
 
 // The first bike is handed over at the rider's hub. In one transaction the bike is assigned, the
 // checklist and photos are saved, the rider becomes Active with their rent starting today, and
-// onboarding is Completed.
+// onboarding is Completed. A prepaid rider's first cycle starts today with the pack they paid for.
 
 const MAX_BIKE_PHOTOS = 3;
 const NOTE_MAX_LENGTH = 500;
@@ -139,11 +141,6 @@ async function handOverBike({ applicationId, bikeId, odometerKm, batteryPercent,
                 throw new AppError(`A ${application.status} application cannot be given a bike`, 409);
             }
 
-            // Prepaid riders are billed by pack, which is not built yet.
-            if (application.plan_type === 'Prepaid') {
-                throw new AppError('Prepaid riders get their bike once prepaid billing is live', 409);
-            }
-
             // Bike before rider, the same order as assigning a bike from the Bikes page.
             const bike = await bikeAssignmentRepository.findBikeForUpdate(client, checklist.bikeId);
 
@@ -177,6 +174,13 @@ async function handOverBike({ applicationId, bikeId, odometerKm, batteryPercent,
 
             if (!await riderPlanRepository.findCurrentPlan(client, { riderId: rider.rider_id })) {
                 await riderPlanRepository.startPlan(client, { riderId: rider.rider_id, planType: application.plan_type, startsOn: today });
+            }
+
+            if (application.plan_type === 'Prepaid') {
+                const payments = await riderPaymentRepository.findByApplication(client, { applicationId: id });
+                const packPayment = payments.find(payment => payment.purpose === 'PrepaidPack' && payment.status === 'Paid');
+
+                await prepaidPackService.addPaidPack(client, { order: packPayment, today });
             }
 
             const { handover_id: handoverId } = await handoverRepository.insertHandover(client, {

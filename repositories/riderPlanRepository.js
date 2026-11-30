@@ -1,5 +1,4 @@
-// Which plan a rider is on from which day. Prepaid billing reads this; until then every rider is billed
-// as Postpaid.
+// Which plan a rider is on from which day. A day with no plan row is billed as Postpaid.
 
 // Starts the rider's first plan. The unique index on the current plan stops a second one.
 async function startPlan(client, { riderId, planType, startsOn }) {
@@ -22,4 +21,30 @@ async function findCurrentPlan(client, { riderId }) {
     return result.rows[0] ?? null;
 }
 
-module.exports = { startPlan, findCurrentPlan };
+// Prepaid plan periods overlapping fromDate..toDate, for one rider or all. ends_on is the last
+// prepaid day; null means still prepaid.
+async function findPrepaidPeriods(client, { fromDate, toDate, riderId = null }) {
+    const result = await client.query(
+        `SELECT rider_id,
+                TO_CHAR(starts_on, 'YYYY-MM-DD') AS starts_on,
+                TO_CHAR(ends_on, 'YYYY-MM-DD') AS ends_on
+         FROM rider_plans
+         WHERE plan_type = 'Prepaid'
+           AND starts_on <= $2::date
+           AND (ends_on IS NULL OR ends_on >= $1::date)
+           AND ($3::text IS NULL OR rider_id = $3)`,
+        [fromDate, toDate, riderId]
+    );
+
+    return result.rows;
+}
+
+// True if the rider was on a prepaid plan on date. Those days have no rental or energy charge.
+function isPrepaidOn(periods, riderId, date) {
+    return periods.some(period =>
+        period.rider_id === riderId &&
+        period.starts_on <= date &&
+        (period.ends_on === null || period.ends_on >= date));
+}
+
+module.exports = { startPlan, findCurrentPlan, findPrepaidPeriods, isPrepaidOn };

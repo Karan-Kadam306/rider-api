@@ -1,4 +1,6 @@
 const riderMeService = require('../services/riderMeService');
+const prepaidPackService = require('../services/prepaidPackService');
+const riderPaymentService = require('../services/riderPaymentService');
 
 // GET /api/rider-app/me/summary — this week's deductions and earnings, and the last payout.
 async function getSummary(req, res, next) {
@@ -27,4 +29,29 @@ async function getProfile(req, res, next) {
     }
 }
 
-module.exports = { getSummary, getWeeklyKm, getProfile };
+// GET /api/rider-app/me/pack — a prepaid rider's cycle, packs, KM left, lock state and packs to buy.
+async function getPack(req, res, next) {
+    try {
+        return res.status(200).json(await prepaidPackService.getRiderPack(riderMeService.activeRiderId(req.rider)));
+    } catch (error) {
+        return next(error);
+    }
+}
+
+// POST /api/rider-app/me/pack/orders
+// Header: Idempotency-Key. Body: { packId }. The amount is the pack's price, set by the server.
+async function createPackOrder(req, res, next) {
+    try {
+        const order = await riderPaymentService.createPackOrder({
+            riderId: riderMeService.activeRiderId(req.rider),
+            packId: req.body?.packId,
+            idempotencyKey: req.get('Idempotency-Key')
+        });
+
+        return res.status(201).json({ order });
+    } catch (error) {
+        return next(error);
+    }
+}
+
+module.exports = { getSummary, getWeeklyKm, getProfile, getPack, createPackOrder };

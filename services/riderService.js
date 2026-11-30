@@ -4,6 +4,7 @@ const riderRepository = require('../repositories/riderRepository');
 const bikeAssignmentRepository = require('../repositories/bikeAssignmentRepository');
 const riderSessionRepository = require('../repositories/riderSessionRepository');
 const escalationService = require('./escalationService');
+const prepaidLockService = require('./prepaidLockService');
 
 // Fetch one rider by ID.
 async function getRiderById(riderId) {
@@ -128,8 +129,9 @@ async function terminateRider(riderId) {
 
         await client.query('COMMIT');
 
-        // The returned bike goes to another rider, so any escalation lock on it is released.
+        // The returned bike goes to another rider, so any pack or escalation lock on it is released.
         if (returnedAssignment) {
+            await prepaidLockService.releaseForReturnedBike(returnedAssignment.bike_id);
             await escalationService.releaseLocksForReturnedBike(returnedAssignment.bike_id);
         }
 

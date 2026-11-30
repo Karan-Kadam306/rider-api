@@ -209,14 +209,7 @@ export default function ApplicationReviewPage() {
                             </>
                         )}
                         {status === 'Bike Pending' && (
-                            // Prepaid riders are billed by pack, which is not built yet; the API refuses them too.
-                            <button
-                                type="button"
-                                className="button"
-                                disabled={application.plan.planType === 'Prepaid'}
-                                title={application.plan.planType === 'Prepaid' ? 'Prepaid riders get their bike once prepaid billing is live' : undefined}
-                                onClick={() => setDialog('handover')}
-                            >
+                            <button type="button" className="button" onClick={() => setDialog('handover')}>
                                 <Icon name="bike" size={16} />
                                 Hand over bike
                             </button>

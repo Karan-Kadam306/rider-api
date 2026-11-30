@@ -5,6 +5,8 @@ const {
 } = require('../utils/calculateEnergyCharge');
 const { rateOn } = require('../utils/rateOn');
 const { getPostpaidRates } = require('./pricingService');
+const riderPlanRepository = require('../repositories/riderPlanRepository');
+const { addDays } = require('../utils/prepaidCycle');
 
 async function calculateWeeklyEnergyCharges({ weekStart, includeAllStatuses = false, riderId = null }) {
     const client = await pool.connect();
@@ -18,6 +20,12 @@ async function calculateWeeklyEnergyCharges({ weekStart, includeAllStatuses = fa
             });
         // Each record is charged at the energy rate in effect on its usage date.
         const rates = await getPostpaidRates(client);
+        // KM on a prepaid day comes out of the rider's pack instead.
+        const prepaidPeriods = await riderPlanRepository.findPrepaidPeriods(client, {
+            fromDate: weekStart,
+            toDate: addDays(weekStart, 6),
+            riderId
+        });
         // The results object is initialized to keep track of the processing outcomes, including counts of processed, charged, and skipped records, as well as the total energy charge and detailed information for each record.
         const results = {
             weekStart,
@@ -109,6 +117,11 @@ async function calculateWeeklyEnergyCharges({ weekStart, includeAllStatuses = fa
                 continue;
             }
             
+            if (riderPlanRepository.isPrepaidOn(prepaidPeriods, record.rider_id, record.usage_date)) {
+                skip('Prepaid plan: KM comes out of the pack');
+                continue;
+            }
+
             // 8. If all checks pass, calculate the energy charge for the record and update the results accordingly.
             const charge = calculateEnergyCharge({
                 dailyKm: record.daily_km,

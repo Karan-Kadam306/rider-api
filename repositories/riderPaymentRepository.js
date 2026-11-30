@@ -68,6 +68,28 @@ async function expireStaleOrder(client, { applicationId, purpose }) {
     );
 }
 
+// Pack orders after onboarding: a rider has at most one open. Ends the open one if it has run out
+// of time or is for another pack, so the rider can pay for the pack they tapped now.
+async function expireOpenPackOrder(client, { riderId, keepPackId }) {
+    await client.query(
+        `UPDATE rider_payments SET status = 'Expired', updated_at = now()
+         WHERE rider_id = $1 AND application_id IS NULL AND status = 'Created'
+           AND (expires_at <= now() OR prepaid_pack_id <> $2)`,
+        [riderId, keepPackId]
+    );
+}
+
+async function findOpenPackOrder(client, { riderId }) {
+    const result = await client.query(
+        `SELECT ${PAYMENT_COLUMNS}
+         ${FROM_PAYMENTS}
+         WHERE rp.rider_id = $1 AND rp.application_id IS NULL AND rp.status = 'Created'`,
+        [riderId]
+    );
+
+    return result.rows[0] ?? null;
+}
+
 async function insertOrder(client, { orderId, applicationId, riderId, purpose, amount, depositId, packId, idempotencyKey, validMinutes }) {
     const result = await client.query(
         `INSERT INTO rider_payments
@@ -143,6 +165,8 @@ module.exports = {
     findByIdempotencyKey,
     findByApplication,
     expireStaleOrder,
+    expireOpenPackOrder,
+    findOpenPackOrder,
     insertOrder,
     markPaidByGateway,
     markPaidManually,

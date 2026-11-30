@@ -11,7 +11,7 @@ Daily KM uploads, weekly billing and weekly payouts.
 | Charge | Rule |
 |---|---|
 | Rental | The postpaid daily rate (₹59 to start; set on Configuration) per calendar day (IST) on which the rider had at least one bike assigned. A bike swap on the same day is still one day. Each day uses the rate in effect that day. |
-| Not charged | Days without a bike, days after the rider's termination date, days after today, and approved inactive days. |
+| Not charged | Days without a bike, days after the rider's termination date, days after today, approved inactive days, and days on a prepaid plan (see [Prepaid packs](#prepaid-packs)). |
 | Energy | The postpaid per-KM rate (₹1.50 to start) in effect on the usage date, from **Validated** Daily KM records only. A bike shared by two riders that day needs review first. |
 | Billing week | Monday to Sunday. |
 | Payout | Saves each rider's earnings, deductions and net payout for an ended week. Weeks are paid in order once payouts have started. It can be re-triggered after corrections, and then only riders whose amounts changed are updated. |
@@ -215,7 +215,7 @@ moved by later bike swaps), their plan starts in `rider_plans`, and the applicat
   `POST …/handover` (multipart) hands one over; `GET …/handover-files/:fileId` shows a photo.
 - A bike at another hub is refused: move it on the Bikes page first. A rider still onboarding
   cannot be given a bike from the Bikes page either.
-- **Prepaid riders** are refused for now: they get their bike once prepaid billing is built.
+- A **prepaid rider's** first cycle starts that day with the weekly pack they paid for.
 
 Once onboarding is `Completed`, the rider app's home screens open (riders added before the app
 can use them straight away). Before that they answer `409` with `code: 'NOT_ACTIVE'`, and
@@ -226,6 +226,25 @@ can use them straight away). Before that they answer `409` with `code: 'NOT_ACTI
 | `GET /me/summary` | This week so far: rental, energy, escalation charges, earnings and net payout (the same bill as the rider page), and the last payout |
 | `GET /me/km?weeks=8` | Validated KM per week, newest first (1 to 12 weeks) |
 | `GET /me/profile` | Name, rider code, hub, bike, plan, deposit, and documents and bank account with only the last 4 digits |
+
+## Prepaid packs
+
+Prepaid riders pay for packs instead of rent and energy, so days on a prepaid plan (`rider_plans`)
+have no rental or energy charge. They are still in the weekly payout: earnings − escalation charges.
+
+- **Cycles** run 7 days from the rider's rent start date. A **weekly pack** covers one cycle; a
+  **top-up** adds KM from the day it is bought, for its validity, never past the cycle's end.
+- **KM** is Validated Daily KM. Each day's KM uses the weekly pack first, then the top-ups valid
+  that day; what a top-up has left is lost when it ends.
+- **Lock:** the bike is locked when the cycle has no weekly pack or no KM is left, and unlocked
+  as soon as a pack payment arrives. `npm run prepaid:sync-locks` checks every prepaid rider:
+  schedule it once a day after the Daily KM import. An escalation and a pack lock can both hold a
+  bike; it is only unlocked when neither does. Returning the bike ends its pack lock.
+
+| Endpoint (under `/api/rider-app`) | What it does |
+|---|---|
+| `GET /me/pack` | The cycle, its weekly pack and top-ups, KM used and left, next cycle, lock state and the packs the rider can buy now. `409 NOT_PREPAID` for postpaid riders |
+| `POST /me/pack/orders` | `{ packId }` with an `Idempotency-Key` header. A weekly pack is for this cycle, or the next once this one is paid; a top-up needs this cycle's weekly pack. Paid like any order: `GET /payments/orders/:orderId`, and `…/mock-capture` while `ENABLE_MOCK_PAY=true` |
 
 ## Security
 
@@ -313,6 +332,7 @@ team leader scenarios dated from today; `demo/TEAM-LEADER-TESTING.md` walks thro
 | `npm run db:migrate` | Apply new files in `db/migrations` (prefix `NODE_ENV=test` for `rider_test`) |
 | `npm run db:check` | Read-only data consistency check; reports problems, changes nothing |
 | `npm run user:create` | Create an admin panel user (prompts for the password) |
+| `npm run prepaid:sync-locks` | Lock or unlock prepaid riders' bikes from their packs (run daily) |
 | `npm run demo:setup` | Drop and recreate `rider_demo` with the demo data in `demo/seed.sql` |
 | `npm run lint` (in `admin-ui`) | Lint the admin panel |
 | `npm run build` (in `admin-ui`) | Production build of the admin panel |

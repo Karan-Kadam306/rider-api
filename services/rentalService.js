@@ -2,6 +2,8 @@ const { pool } = require('../db');
 const AppError = require('../errors/AppError');
 const rentalRepository = require('../repositories/rentalRepository');
 const inactivePeriodRepository = require('../repositories/inactivePeriodRepository');
+const riderPlanRepository = require('../repositories/riderPlanRepository');
+const { addDays } = require('../utils/prepaidCycle');
 const { getPostpaidRates } = require('./pricingService');
 const {
     calculateWeeklyRental
@@ -45,10 +47,18 @@ async function calculateRiderWeeklyRental({
                 { riderId, weekStart }
             );
 
+        // Prepaid days are paid for by the rider's pack, not by rent.
+        const prepaidPeriods = await riderPlanRepository.findPrepaidPeriods(client, {
+            fromDate: weekStart,
+            toDate: addDays(weekStart, 6),
+            riderId
+        });
+
         // Any assignment on a date makes it a rental day.
         // Bike changes on the same day are still charged only once.
         const eligibleDates = dates
             .filter(date => date.assignmentCount >= 1)
+            .filter(date => !riderPlanRepository.isPrepaidOn(prepaidPeriods, riderId, date.date))
             .map(date => date.date);
 
         // Approved inactive days are not charged, even if a bike was assigned.

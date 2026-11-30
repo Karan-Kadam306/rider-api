@@ -31,6 +31,8 @@ if (!testDbName.endsWith('_test')) {
 
 // partners and policy_versions are left out on purpose: their rows come from the schema, not from a test.
 const TABLES = [
+    'prepaid_bike_locks',
+    'rider_prepaid_packs',
     'bike_handover_files',
     'bike_handovers',
     'rider_plans',

@@ -5,6 +5,7 @@ const bikeAssignmentRepository = require('../repositories/bikeAssignmentReposito
 const payoutRepository = require('../repositories/payoutRepository');
 const escalationRepository = require('../repositories/escalationRepository');
 const followUpRepository = require('../repositories/followUpRepository');
+const prepaidLockRepository = require('../repositories/prepaidLockRepository');
 const iotLockClient = require('./integrations/iotLockClient');
 const paymentLinkClient = require('./integrations/paymentLinkClient');
 const { currentWeekStart, todayInIst, addDays } = require('./billingService');
@@ -74,6 +75,7 @@ async function lockBike(escalationId, bikeId, userId) {
 
 // Release the locks the given escalations hold on a bike. The bike is unlocked only when
 // no other escalation still holds it. A failed unlock is recorded and does not undo anything.
+// A prepaid lock for an unpaid pack keeps the bike locked, but these escalations still let go of it.
 async function releaseLocks(escalationIds, bikeId, userId, reason) {
     const stillLocked = (await escalationRepository.findLockedByBike(pool, { bikeId }))
         .filter(id => !escalationIds.includes(id));
@@ -82,14 +84,19 @@ async function releaseLocks(escalationIds, bikeId, userId, reason) {
         return;
     }
 
+    const heldByPack = await prepaidLockRepository.isBikeHeld(pool, { bikeId });
+    const detail = heldByPack ? { bikeId, reason, stillLockedBy: 'Prepaid pack' } : { bikeId, reason };
+
     try {
-        await iotLockClient.unlockBike(bikeId);
+        if (!heldByPack) {
+            await iotLockClient.unlockBike(bikeId);
+        }
 
         await inTransaction(async client => {
             await escalationRepository.updateLock(client, { escalationIds, lockStatus: 'Unlocked' });
 
             for (const escalationId of escalationIds) {
-                await escalationRepository.insertEvent(client, { escalationId, eventType: 'BikeUnlocked', detail: { bikeId, reason }, userId });
+                await escalationRepository.insertEvent(client, { escalationId, eventType: 'BikeUnlocked', detail, userId });
             }
         });
     } catch (error) {
